@@ -30,11 +30,9 @@ namespace EyeTrackVRResonite
                 return;
             }
 
-            IPAddress.TryParse("127.0.0.1", out var candidate);
-
             _receiver = port.HasValue
-                ? new UdpClient(new IPEndPoint(candidate, port.Value))
-                : new UdpClient(new IPEndPoint(candidate, DefaultPort));
+                ? new UdpClient(new IPEndPoint(IPAddress.Any, port.Value))
+                : new UdpClient(new IPEndPoint(IPAddress.Any, DefaultPort));
 
             foreach (var shape in ETVRExpressions.EyeDataWithAddress)
                 EyeDataWithAddress.Add(shape, 0f);
