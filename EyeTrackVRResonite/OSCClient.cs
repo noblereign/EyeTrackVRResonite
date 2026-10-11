@@ -83,10 +83,13 @@ namespace EyeTrackVRResonite
                         _isSingleEye = false;
 
                     break;
-                case (OscToken.Int):
-                    EyeDataWithAddress[message.Address] = message.ReadInt(ref arg);
-                    break;
-                default:
+				case (OscToken.Int):
+					EyeDataWithAddress[message.Address] = message.ReadInt(ref arg);
+					break;
+				case (OscToken.Bool):
+					EyeDataWithAddress[message.Address] = message.ReadBool(ref arg) ? 0 : 1;
+					break;
+				default:
                     EyeTrackVR.Warn($"Unknown OSC type: {arg.Type}");
                     break;
             }
