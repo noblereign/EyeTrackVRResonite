@@ -14,8 +14,11 @@ namespace EyeTrackVR
             "/avatar/parameters/EyesDilation",
             "/avatar/parameters/v2/EyeX",
             "/avatar/parameters/v2/EyeY",
-            "/avatar/parameters/v2/PupilDilation",
-            "/avatar/parameters/v2/CheekSquintLeft",
+			"/avatar/parameters/v2/PupilDilation",
+			"/avatar/parameters/v2/PupilDiameterLeft",
+			"/avatar/parameters/v2/PupilDiameterRight",
+			"/avatar/parameters/v2/PupilDiameter",
+			"/avatar/parameters/v2/CheekSquintLeft",
             "/avatar/parameters/v2/CheekSquintRight",
             "/avatar/parameters/v2/EyeSquintLeft",
             "/avatar/parameters/v2/EyeSquintRight",
@@ -29,7 +32,8 @@ namespace EyeTrackVR
             "/avatar/parameters/v2/EyeRightY",
             "/avatar/parameters/v2/BrowExpression",
             "/avatar/parameters/v2/BrowExpressionLeft",
-            "/avatar/parameters/v2/BrowExpressionRight"
+            "/avatar/parameters/v2/BrowExpressionRight",
+			"/avatar/parameters/EyeTrackingActive",
         };
     }
 }
