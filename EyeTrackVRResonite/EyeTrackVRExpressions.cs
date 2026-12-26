@@ -1,6 +1,6 @@
 using FrooxEngine;
 
-namespace EyeTrackVR
+namespace EyeTrackVRResonite
 {
     public static class ETVRExpressions
     {
