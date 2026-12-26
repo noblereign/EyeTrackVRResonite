@@ -2,12 +2,13 @@
 using Elements.Core;
 using FrooxEngine;
 using ResoniteModLoader;
+#pragma warning disable IDE0060 // Remove unused parameter
 
 namespace EyeTrackVRResonite
 {
     public class EyeTrackVR : ResoniteMod
     {
-        internal const string VERSION_CONSTANT = "3.1.0";
+        internal const string VERSION_CONSTANT = "4.0.0";
         public override string Name => "EyeTrackVRResonite";
         public override string Author => "qualia + Wolf-Seisenbacher + PLYSHKA + dfgHiatus + Noble";
         public override string Version => VERSION_CONSTANT;
@@ -15,7 +16,7 @@ namespace EyeTrackVRResonite
 
         public override void OnEngineInit()
         {
-            _config = GetConfiguration();
+            _config = GetConfiguration()!;
             Engine.Current.OnShutdown += () => ETVROSC.Teardown();
 
             Engine.Current.RunPostInit(() =>
@@ -41,8 +42,8 @@ namespace EyeTrackVRResonite
             FrameEyeOSC
         }
 
-        private static ETVROSC _etvr;
-        private static ModConfiguration _config;
+        private static ETVROSC? _etvr;
+        private static ModConfiguration? _config;
 
         [AutoRegisterConfigKey]
         private static readonly ModConfigurationKey<bool> ModEnabled = new("enabled", "Mod Enabled", () => true);
@@ -73,16 +74,18 @@ namespace EyeTrackVRResonite
 
 		private class EyeTrackVRInterface : IInputDriver
         {
-            private Eyes _eyes;
+            private Eyes? _eyes;
             private const float DefaultPupilSize = 0.0035f;
             public int UpdateOrder => 100;
 
             public void CollectDeviceInfos(DataTreeList list)
             {
-                var eyeDataTreeDictionary = new DataTreeDictionary();
-                eyeDataTreeDictionary.Add("Name", "EyeTrackVR Eye Tracking");
-                eyeDataTreeDictionary.Add("Type", "Eye Tracking");
-                eyeDataTreeDictionary.Add("Model", "ETVR Module");
+                var eyeDataTreeDictionary = new DataTreeDictionary
+				{
+					{ "Name", "EyeTrackVR Eye Tracking" },
+					{ "Type", "Eye Tracking" },
+					{ "Model", "ETVR Module" }
+				};
                 list.Add(eyeDataTreeDictionary);
             }
 
@@ -91,24 +94,24 @@ namespace EyeTrackVRResonite
                 _eyes = new Eyes(inputInterface, "EyeTrackVR Eye Tracking", true);
             }
 
-			private float OpennessRemap(float openness, bool allowWidenRemap, bool isWiden)
+			private static float OpennessRemap(float openness, bool allowWidenRemap, bool isWiden)
 			{
 				return allowWidenRemap ? (isWiden ? MathX.Remap(openness, 0.75f, 1f, 0f, 1f) : MathX.Remap(openness, 0f, 0.75f, 0f, 1f)) : (isWiden ? 0f : openness);
 			}
-			private float SqueezeRemap(float openness, bool allowSqueezeRemap, float fallback = 0f)
+			private static float SqueezeRemap(float openness, bool allowSqueezeRemap, float fallback = 0f)
 			{
 				return allowSqueezeRemap ? MathX.Remap(openness, -1f, 0f, 1f, 0f) : fallback;
 			}
 
 			public void UpdateInputs(float deltaTime)
             {
-                if (!_config.GetValue(ModEnabled))
+                if (!_config!.GetValue(ModEnabled))
                 {
-                    _eyes.IsEyeTrackingActive = false;
+                    _eyes?.IsEyeTrackingActive = false;
                     return;
                 }
 
-                _eyes.IsEyeTrackingActive = true;
+                _eyes?.IsEyeTrackingActive = true;
 
 				bool remapOpenness = _config.GetValue(RemapOpennessToWiden);
 				bool remapSqueeze = _config.GetValue(RemapOpennessToSqueeze);
@@ -131,7 +134,7 @@ namespace EyeTrackVRResonite
                             ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquint"],
                             ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpression"],
                             deltaTime,
-                            _eyes.CombinedEye
+                            _eyes!.CombinedEye
                         );
 
                         UpdateEye(
@@ -174,7 +177,7 @@ namespace EyeTrackVRResonite
                             ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
                             ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionLeft"],
                             deltaTime,
-                            _eyes.LeftEye
+                            _eyes!.LeftEye
                         );
 
                         var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightY"]);
@@ -228,7 +231,7 @@ namespace EyeTrackVRResonite
 						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
 						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionLeft"],
 						deltaTime,
-						_eyes.LeftEye
+						_eyes!.LeftEye
 					);
 
 					var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightY"]);
@@ -276,7 +279,7 @@ namespace EyeTrackVRResonite
                     var leftEyeWiden = OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/LeftEyeLidExpandedSqueeze"], remapOpenness, true); // 0.75 to 1 is widen. thanks vrcft!
                     var leftEyeSqueeze = SqueezeRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/LeftEyeLidExpandedSqueeze"], remapSqueeze, fakeWiden);
 
-                    UpdateEye(leftEyeDirection, float3.Zero, true, pupilDiameter, leftEyeOpenness, leftEyeWiden, leftEyeSqueeze, 0f, deltaTime, _eyes.LeftEye);
+                    UpdateEye(leftEyeDirection, float3.Zero, true, pupilDiameter, leftEyeOpenness, leftEyeWiden, leftEyeSqueeze, 0f, deltaTime, _eyes!.LeftEye);
 
                     var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/RightEyeX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesY"]);
 
@@ -298,8 +301,8 @@ namespace EyeTrackVRResonite
             }
 
             private static void UpdateEye(float3 gazeDirection, float3 gazeOrigin, bool status, float pupilSize,
-                float openness, float widen, float squeeze, float brow, float deltaTime, Eye eye)
-            {
+				float openness, float widen, float squeeze, float brow, float deltaTime, Eye eye)
+			{
                 eye.IsDeviceActive = Engine.Current.InputInterface.VR_Active;
                 eye.IsTracking = status;
 
@@ -319,7 +322,7 @@ namespace EyeTrackVRResonite
 
             private static float3 Project2DTo3D(float x, float y)
             {
-                return new float3(MathX.Tan(_config.GetValue(Alpha) * x),
+                return new float3(MathX.Tan(_config!.GetValue(Alpha) * x),
                     MathX.Tan(_config.GetValue(Beta) * y),
                     1f).Normalized;
             }

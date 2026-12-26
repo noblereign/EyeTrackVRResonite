@@ -14,7 +14,7 @@ namespace EyeTrackVRResonite
     public class ETVROSC
     {
         private static bool _oscSocketState;
-        public static readonly Dictionary<string, float> EyeDataWithAddress = new();
+        public static readonly Dictionary<string, float> EyeDataWithAddress = [];
 
         private static UdpClient? _receiver;
         private static Task? _task;
