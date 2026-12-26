@@ -120,7 +120,7 @@ namespace EyeTrackVRResonite
                 {   
                     var pupilDiameter = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDilation"] / _config.GetValue(DilationScale)));
 
-                    if (ETVROSC._isSingleEye) // need to compute left and right from combined eye
+                    if (ETVROSC.IsSingleEye) // need to compute left and right from combined eye
                     {
                         var eyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeY"]);
 

@@ -1,11 +1,12 @@
-﻿using System.Collections.Generic;
+﻿using EyeTrackVR;
+using OscCore;
+using OscCore.LowLevel;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using EyeTrackVR;
-using OscCore;
-using OscCore.LowLevel;
 
 namespace EyeTrackVRResonite
 {
@@ -21,9 +22,14 @@ namespace EyeTrackVRResonite
 
         private const int DefaultPort = 9000;
 
-        public static bool _isSingleEye = false;
+        private static bool _isSingleEye = false;
+		public static bool IsSingleEye
+		{
+			get => Volatile.Read(ref _isSingleEye);
+			set => Volatile.Write(ref _isSingleEye, value);
+		}
 
-        public ETVROSC(int? port = null)
+		public ETVROSC(int? port = null)
         {
             if (_receiver != null)
             {
@@ -33,6 +39,12 @@ namespace EyeTrackVRResonite
             _receiver = port.HasValue
                 ? new UdpClient(new IPEndPoint(IPAddress.Any, port.Value))
                 : new UdpClient(new IPEndPoint(IPAddress.Any, DefaultPort));
+
+            if (_receiver == null)
+            {
+                EyeTrackVR.Warn("Failed to create receiver!");
+                return;
+            }
 
             foreach (var shape in ETVRExpressions.EyeDataWithAddress)
                 EyeDataWithAddress.Add(shape, 0f);
@@ -46,7 +58,7 @@ namespace EyeTrackVRResonite
             EyeTrackVR.Msg($"EyeTrackVR loop now listening on port {((IPEndPoint?)_receiver?.Client.LocalEndPoint)?.Port}");
             while (_oscSocketState)
             {
-                var result = await _receiver.ReceiveAsync();
+                var result = await _receiver!.ReceiveAsync();
                 var bytes = new System.ArraySegment<byte>(result.Buffer, 0, result.Buffer.Length);
                 if (IsBundle(bytes))
                 {
@@ -78,9 +90,9 @@ namespace EyeTrackVRResonite
                     EyeDataWithAddress[message.Address] = message.ReadFloat(ref arg);
 
                     if (message.Address == "/avatar/parameters/v2/EyeX" || message.Address == "/avatar/parameters/v2/EyeY")
-                        _isSingleEye = true;
+                        IsSingleEye = true;
                     else if (message.Address == "/avatar/parameters/v2/EyeLeftX" || message.Address == "/avatar/parameters/v2/EyeRightX")
-                        _isSingleEye = false;
+						IsSingleEye = false;
 
                     break;
 				case (OscToken.Int):
@@ -118,8 +130,8 @@ namespace EyeTrackVRResonite
         {
             EyeTrackVR.Msg("EyeTrackVR teardown called");
             _oscSocketState = false;
-            _receiver.Close();
-            _task.Wait();
+            _receiver?.Close();
+            _task?.Wait();
             EyeTrackVR.Msg("EyeTrackVR teardown completed");
         }
     }
