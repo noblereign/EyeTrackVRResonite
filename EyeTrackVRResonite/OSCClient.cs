@@ -1,6 +1,6 @@
-﻿using EyeTrackVR;
-using OscCore;
+﻿using OscCore;
 using OscCore.LowLevel;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
@@ -16,8 +16,10 @@ namespace EyeTrackVRResonite
     {
         private static bool _oscSocketState;
         public static readonly Dictionary<string, float> EyeDataWithAddress = [];
+		private static DateTime? lastMessageTime;
+		private static DateTime? lastPupilTime;
 
-        private static UdpClient? _receiver;
+		private static UdpClient? _receiver;
         private static Task? _task;
 
         private const int DefaultPort = 9000;
@@ -27,6 +29,26 @@ namespace EyeTrackVRResonite
 		{
 			get => Volatile.Read(ref _isSingleEye);
 			set => Volatile.Write(ref _isSingleEye, value);
+		}
+
+		public static bool IsTracking() {
+			if (!lastMessageTime.HasValue) {
+				return false;
+			}
+			if ((DateTime.UtcNow - lastMessageTime.Value).TotalSeconds > 10.0) {
+				return false;
+			}
+			return true;
+		}
+
+		public static bool IsPupilSupported() {
+			if (!lastPupilTime.HasValue) {
+				return false;
+			}
+			if ((DateTime.UtcNow - lastPupilTime.Value).TotalSeconds > 10.0) {
+				return false;
+			}
+			return true;
 		}
 
 		public ETVROSC(int? port = null)
@@ -59,7 +81,7 @@ namespace EyeTrackVRResonite
             while (_oscSocketState)
             {
                 var result = await _receiver!.ReceiveAsync();
-                var bytes = new System.ArraySegment<byte>(result.Buffer, 0, result.Buffer.Length);
+                var bytes = new ArraySegment<byte>(result.Buffer, 0, result.Buffer.Length);
                 if (IsBundle(bytes))
                 {
                     var bundle = new OscBundleRaw(bytes);
@@ -89,12 +111,15 @@ namespace EyeTrackVRResonite
                 case (OscToken.Float):
                     EyeDataWithAddress[message.Address] = message.ReadFloat(ref arg);
 
-                    if (message.Address == "/avatar/parameters/v2/EyeX" || message.Address == "/avatar/parameters/v2/EyeY")
-                        IsSingleEye = true;
-                    else if (message.Address == "/avatar/parameters/v2/EyeLeftX" || message.Address == "/avatar/parameters/v2/EyeRightX")
+					if (message.Address == "/avatar/parameters/v2/EyeX" || message.Address == "/avatar/parameters/v2/EyeY")
+						IsSingleEye = true;
+					else if (message.Address == "/avatar/parameters/v2/EyeLeftX" || message.Address == "/avatar/parameters/v2/EyeRightX")
 						IsSingleEye = false;
 
-                    break;
+                    if (message.Address == "/avatar/parameters/v2/PupilDilation" || message.Address == "/avatar/parameters/v2/PupilDiameter" || message.Address == "/avatar/parameters/v2/PupilDiameterLeft" || message.Address == "/avatar/parameters/v2/PupilDiameterRight")
+                        lastPupilTime = DateTime.UtcNow;
+
+					break;
 				case (OscToken.Int):
 					EyeDataWithAddress[message.Address] = message.ReadInt(ref arg);
 					break;
@@ -105,7 +130,9 @@ namespace EyeTrackVRResonite
                     EyeTrackVR.Warn($"Unknown OSC type: {arg.Type}");
                     break;
             }
-        }
+
+			lastMessageTime = DateTime.UtcNow;
+		}
 
         private static readonly byte[] BundlePrefix = Encoding.ASCII.GetBytes("#bundle");
         private static bool IsBundle(System.ArraySegment<byte> bytes)

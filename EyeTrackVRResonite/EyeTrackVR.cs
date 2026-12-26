@@ -1,7 +1,8 @@
-﻿using System;
-using Elements.Core;
+﻿using Elements.Core;
 using FrooxEngine;
 using ResoniteModLoader;
+using System;
+using System.Runtime.CompilerServices;
 #pragma warning disable IDE0060 // Remove unused parameter
 
 namespace EyeTrackVRResonite {
@@ -90,13 +91,21 @@ namespace EyeTrackVRResonite {
 				return allowSqueezeRemap ? MathX.Remap(openness, -1f, 0f, 1f, 0f) : fallback;
 			}
 
+			[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_SupportsPupilTracking")]
+			static extern void SetSupportsPupilTracking(Eyes target, bool value);
+
 			public void UpdateInputs(float deltaTime) {
+				if (_eyes == null) return;
+
 				if (!_config!.GetValue(ModEnabled)) {
-					_eyes?.IsEyeTrackingActive = false;
+					_eyes.IsTracking = false;
+					_eyes.IsEyeTrackingActive = false;
 					return;
 				}
 
-				_eyes?.IsEyeTrackingActive = true;
+				_eyes.IsEyeTrackingActive = ETVROSC.IsTracking();
+				_eyes.IsTracking = _eyes.IsEyeTrackingActive;
+				SetSupportsPupilTracking(_eyes, ETVROSC.IsPupilSupported());
 
 				bool remapOpenness = _config.GetValue(RemapOpennessToWiden);
 				bool remapSqueeze = _config.GetValue(RemapOpennessToSqueeze);
@@ -118,7 +127,7 @@ namespace EyeTrackVRResonite {
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquint"],
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpression"],
 							deltaTime,
-							_eyes!.CombinedEye
+							_eyes.CombinedEye
 						);
 
 						UpdateEye(
@@ -160,7 +169,7 @@ namespace EyeTrackVRResonite {
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionLeft"],
 							deltaTime,
-							_eyes!.LeftEye
+							_eyes.LeftEye
 						);
 
 						var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightY"]);
@@ -212,7 +221,7 @@ namespace EyeTrackVRResonite {
 						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
 						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionLeft"],
 						deltaTime,
-						_eyes!.LeftEye
+						_eyes.LeftEye
 					);
 
 					var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightY"]);
@@ -258,7 +267,7 @@ namespace EyeTrackVRResonite {
 					var leftEyeWiden = OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/LeftEyeLidExpandedSqueeze"], remapOpenness, true); // 0.75 to 1 is widen. thanks vrcft!
 					var leftEyeSqueeze = SqueezeRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/LeftEyeLidExpandedSqueeze"], remapSqueeze, fakeWiden);
 
-					UpdateEye(leftEyeDirection, float3.Zero, true, pupilDiameter, leftEyeOpenness, leftEyeWiden, leftEyeSqueeze, 0f, deltaTime, _eyes!.LeftEye);
+					UpdateEye(leftEyeDirection, float3.Zero, true, pupilDiameter, leftEyeOpenness, leftEyeWiden, leftEyeSqueeze, 0f, deltaTime, _eyes.LeftEye);
 
 					var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/RightEyeX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesY"]);
 
