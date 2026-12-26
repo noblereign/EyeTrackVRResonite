@@ -61,7 +61,7 @@ namespace EyeTrackVRResonite
         private static readonly ModConfigurationKey<int> OscPort = new("osc_port", "EyeTrackVR OSC port", () => 9000);
 
         [AutoRegisterConfigKey]
-        private static readonly ModConfigurationKey<TrackingType> OscTrackingType = new("tracking_type", "EyeTrackVR Tracking Type", () => TrackingType.VRCFTv1);
+        private static readonly ModConfigurationKey<TrackingType> OscTrackingType = new("tracking_type", "EyeTrackVR Tracking Type", () => TrackingType.VRCFTv2);
 
         [AutoRegisterConfigKey]
         private static readonly ModConfigurationKey<bool> UseFakeWiden = new("fake_widen", "Use Fake Widen (for v1 only)", () => true);
