@@ -4,8 +4,7 @@ namespace EyeTrackVR
 {
     public static class ETVRExpressions
     {
-        public static readonly string[] EyeDataWithAddress = {
-
+        public static readonly string[] EyeDataWithAddress = [
             "/avatar/parameters/LeftEyeX",
             "/avatar/parameters/RightEyeX",
             "/avatar/parameters/EyesY",
@@ -34,6 +33,6 @@ namespace EyeTrackVR
             "/avatar/parameters/v2/BrowExpressionLeft",
             "/avatar/parameters/v2/BrowExpressionRight",
 			"/avatar/parameters/EyeTrackingActive",
-        };
+        ];
     }
 }
