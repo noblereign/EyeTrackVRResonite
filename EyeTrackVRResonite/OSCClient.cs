@@ -15,6 +15,8 @@ namespace EyeTrackVRResonite {
 		public static readonly Dictionary<string, float> EyeDataWithAddress = [];
 		private static long _lastMessageTicks;
 		private static long _lastPupilTicks;
+		private static long _lastSeparatePupilTicks;
+		private static long _lastDiameterTicks;
 
 		private static OscReceiver? _receiver;
 		private static CancellationTokenSource? _cts;
@@ -29,16 +31,14 @@ namespace EyeTrackVRResonite {
 			set => Volatile.Write(ref _isSingleEye, value);
 		}
 
-		public static bool IsTracking() {
-			var ticks = Interlocked.Read(ref _lastMessageTicks);
-			if (ticks == 0) return false;
-			return (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds <= 10.0;
-		}
+		public static bool IsPupilSupported() => HasSeparatePupilDiameter() || IsRecent(Interlocked.Read(ref _lastPupilTicks));
+		public static bool IsTracking() => IsRecent(Interlocked.Read(ref _lastMessageTicks));
+		public static bool HasSeparatePupilDiameter() => IsRecent(Interlocked.Read(ref _lastSeparatePupilTicks));
+		public static bool UsesDiameter() => IsRecent(Interlocked.Read(ref _lastDiameterTicks));
 
-		public static bool IsPupilSupported() {
-			var ticks = Interlocked.Read(ref _lastPupilTicks);
+		private static bool IsRecent(long ticks) {
 			if (ticks == 0) return false;
-			return (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds <= 10.0;
+			return (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds <= 10;
 		}
 
 		static ETVROSC() {
@@ -166,13 +166,29 @@ namespace EyeTrackVRResonite {
 				case float f:
 					EyeDataWithAddress[message.Address] = f;
 
-					if (message.Address == "/avatar/parameters/v2/EyeX" || message.Address == "/avatar/parameters/v2/EyeY")
-						IsSingleEye = true;
-					else if (message.Address == "/avatar/parameters/v2/EyeLeftX" || message.Address == "/avatar/parameters/v2/EyeRightX")
-						IsSingleEye = false;
-
-					if (message.Address == "/avatar/parameters/v2/PupilDilation" || message.Address == "/avatar/parameters/v2/PupilDiameter" || message.Address == "/avatar/parameters/v2/PupilDiameterLeft" || message.Address == "/avatar/parameters/v2/PupilDiameterRight")
-						Interlocked.Exchange(ref _lastPupilTicks, DateTime.UtcNow.Ticks);
+					switch (message.Address) {
+						case "/avatar/parameters/v2/EyeX":
+						case "/avatar/parameters/v2/EyeY":
+							IsSingleEye = true;
+							break;
+						case "/avatar/parameters/v2/EyeLeftX":
+						case "/avatar/parameters/v2/EyeRightX":
+							IsSingleEye = false;
+							break;
+						case "/avatar/parameters/v2/PupilDiameterLeft":
+						case "/avatar/parameters/v2/PupilDiameterRight":
+							Interlocked.Exchange(ref _lastSeparatePupilTicks, DateTime.UtcNow.Ticks);
+							break;
+						case "/avatar/parameters/v2/PupilDilation":
+						case "/avatar/parameters/EyesDilation":
+							Interlocked.Exchange(ref _lastPupilTicks, DateTime.UtcNow.Ticks);
+							break;
+						case "/avatar/parameters/v2/PupilDiameter":
+							long now = DateTime.UtcNow.Ticks;
+							Interlocked.Exchange(ref _lastPupilTicks, now);
+							Interlocked.Exchange(ref _lastDiameterTicks, now);
+							break;
+					}
 
 					break;
 				case int i:
@@ -208,6 +224,8 @@ namespace EyeTrackVRResonite {
 			receiver?.Dispose();
 			Interlocked.Exchange(ref _lastMessageTicks, 0);
 			Interlocked.Exchange(ref _lastPupilTicks, 0);
+			Interlocked.Exchange(ref _lastSeparatePupilTicks, 0);
+			Interlocked.Exchange(ref _lastDiameterTicks, 0);
 			cts?.Dispose();
 		}
 

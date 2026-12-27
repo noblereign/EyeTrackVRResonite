@@ -15,6 +15,7 @@ namespace EyeTrackVRResonite {
 
 		public override void OnEngineInit() {
 			_config = GetConfiguration()!;
+			MigrateLegacyConfig();
 			Engine.Current.OnShutdown += () => ETVROSC.Teardown();
 
 			Engine.Current.RunPostInit(() => {
@@ -35,8 +36,7 @@ namespace EyeTrackVRResonite {
 
 		internal enum TrackingType {
 			VRCFTv1,
-			VRCFTv2,
-			FrameEyeOSC
+			VRCFTv2
 		}
 
 		private static ETVROSC? _etvr;
@@ -58,7 +58,10 @@ namespace EyeTrackVRResonite {
 		private static readonly ModConfigurationKey<int> OscPort = new("osc_port", "EyeTrackVR OSC port", () => 9000);
 
 		[AutoRegisterConfigKey]
-		private static readonly ModConfigurationKey<TrackingType> OscTrackingType = new("tracking_type", "EyeTrackVR Tracking Type", () => TrackingType.VRCFTv2);
+		private static readonly ModConfigurationKey<string> LegacyTrackingType = new("tracking_type", "Please use vrcft_version instead.", internalAccessOnly: true);
+
+		[AutoRegisterConfigKey]
+		private static readonly ModConfigurationKey<TrackingType> OscTrackingType = new("vrcft_version", "Which parameters are being sent by EyeTrackVR?", () => TrackingType.VRCFTv2);
 
 		[AutoRegisterConfigKey]
 		private static readonly ModConfigurationKey<bool> UseFakeWiden = new("fake_widen", "Use Fake Widen (for v1 only)", () => true);
@@ -68,6 +71,19 @@ namespace EyeTrackVRResonite {
 
 		[AutoRegisterConfigKey]
 		private static readonly ModConfigurationKey<bool> RemapOpennessToSqueeze = new("remap_squeeze", "Remap openness to also control eye squeeze (like in VRCFT's spec)", () => false);
+
+		private static void MigrateLegacyConfig() {
+			if (!_config!.TryGetValue(LegacyTrackingType, out string? legacyValue) || string.IsNullOrEmpty(legacyValue))
+				return;
+
+			if (!_config.TryGetValue(OscTrackingType, out TrackingType _)) {
+				Msg($"Migrating legacy tracking_type ({legacyValue}) to vrcft_version");
+				_config.Set(OscTrackingType, legacyValue == nameof(TrackingType.VRCFTv1) ? TrackingType.VRCFTv1 : TrackingType.VRCFTv2);
+			}
+
+			_config.Unset(LegacyTrackingType);
+			_config.Save(true);
+		}
 
 		private class EyeTrackVRInterface : IInputDriver {
 			private Eyes? _eyes;
@@ -114,8 +130,18 @@ namespace EyeTrackVRResonite {
 				bool remapOpenness = _config.GetValue(RemapOpennessToWiden);
 				bool remapSqueeze = _config.GetValue(RemapOpennessToSqueeze);
 
-				if (_config.GetValue(OscTrackingType) == TrackingType.VRCFTv2) {
-					var pupilDiameter = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDilation"] / _config.GetValue(DilationScale)));
+				if (_config.GetValue(OscTrackingType) is TrackingType.VRCFTv2) {
+					float dilationScale = MathX.Max(_config.GetValue(DilationScale), 0.00001f);
+					float pupilLeft, pupilRight, combinedPupil;
+
+					if (ETVROSC.HasSeparatePupilDiameter()) {
+						pupilLeft = MathX.Clamp01(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterLeft"] / dilationScale);
+						pupilRight = MathX.Clamp01(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterRight"] / dilationScale);
+						combinedPupil = MathX.Average(pupilLeft, pupilRight);
+					} else {
+						float singlePupil = MathX.Clamp01(ETVROSC.EyeDataWithAddress[ETVROSC.UsesDiameter() ? "/avatar/parameters/v2/PupilDiameter" : "/avatar/parameters/v2/PupilDilation"] / dilationScale);
+						pupilLeft = pupilRight = combinedPupil = singlePupil;
+					}
 
 					if (ETVROSC.IsSingleEye) // need to compute left and right from combined eye
 					{
@@ -125,7 +151,7 @@ namespace EyeTrackVRResonite {
 							eyeDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							combinedPupil,
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, false), // 0 to 0.75 is actual openness
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquint"],
@@ -138,7 +164,7 @@ namespace EyeTrackVRResonite {
 							eyeDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							pupilLeft,
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, false), // 0 to 0.75 is actual openness
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquint"],
@@ -151,7 +177,7 @@ namespace EyeTrackVRResonite {
 							eyeDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							pupilRight,
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, false), // 0 to 0.75 is actual openness
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLid"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquint"],
@@ -167,7 +193,7 @@ namespace EyeTrackVRResonite {
 							leftEyeDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							pupilLeft,
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], remapOpenness, false), // 0 to 0.75 is actual openness
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
@@ -182,7 +208,7 @@ namespace EyeTrackVRResonite {
 							rightEyeDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							pupilRight,
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"], remapOpenness, false), // 0 to 0.75 is actual openness
 							OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
 							ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintRight"],
@@ -198,7 +224,7 @@ namespace EyeTrackVRResonite {
 							combinedDirection,
 							float3.Zero,
 							true,
-							pupilDiameter,
+							combinedPupil,
 							combinedOpenness,
 							0f, // These get calculated immediately after
 							0f,
@@ -209,61 +235,10 @@ namespace EyeTrackVRResonite {
 
 						_eyes.ComputeCombinedEyeParameters();
 					}
-				} else if (_config.GetValue(OscTrackingType) == TrackingType.FrameEyeOSC) {
-					var pupilDiameterRight = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterRight"] / _config.GetValue(DilationScale)));
-					var pupilDiameterLeft = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterLeft"] / _config.GetValue(DilationScale)));
-
-					var leftEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLeftX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLeftY"]);
-
-					UpdateEye(
-						leftEyeDirection,
-						float3.Zero,
-						true,
-						pupilDiameterLeft,
-						OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], remapOpenness, false), // 0 to 0.75 is actual openness
-						OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
-						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintLeft"],
-						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionLeft"],
-						deltaTime,
-						_eyes.LeftEye
-					);
-
-					var rightEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeRightY"]);
-
-					UpdateEye(
-						rightEyeDirection,
-						float3.Zero,
-						true,
-						pupilDiameterRight,
-						OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"], remapOpenness, false), // 0 to 0.75 is actual openness
-						OpennessRemap(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"], remapOpenness, true), // 0.75 to 1 is widen. thanks vrcft!
-						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeSquintRight"],
-						ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/BrowExpressionRight"],
-						deltaTime,
-						_eyes.RightEye
-					);
-
-					var combinedDirection = MathX.Average(leftEyeDirection, rightEyeDirection);
-					var combinedOpenness = OpennessRemap(MathX.Average(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"]), remapOpenness, false);
-
-					UpdateEye(
-						combinedDirection,
-						float3.Zero,
-						true,
-						MathX.Average(pupilDiameterLeft, pupilDiameterRight),
-						combinedOpenness,
-						0f, // These get calculated immediately after
-						0f,
-						0f,
-						deltaTime,
-						_eyes.CombinedEye
-					);
-
-					_eyes.ComputeCombinedEyeParameters();
 				} else {
 					var fakeWiden = _config.GetValue(UseFakeWiden) ? MathX.Remap(MathX.Clamp01(ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesY"]), 0f, 1f, 0f, 0.33f) : 0;
 
-					var pupilDiameter = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesDilation"] / _config.GetValue(DilationScale)));
+					var pupilDiameter = MathX.Clamp01(ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesDilation"] / MathX.Max(_config.GetValue(DilationScale), 0.00001f));
 
 					var leftEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/LeftEyeX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/EyesY"]);
 
