@@ -1,16 +1,10 @@
-﻿using OscCore;
-using OscCore.LowLevel;
+﻿using Rug.Osc;
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace EyeTrackVRResonite {
-	// Credit to yewnyx on the VRC OSC Discord for this
-
 	public class ETVROSC {
 		private static readonly Lock _lifecycleLock = new();
 		private static Timer? _debounceTimer;
@@ -22,10 +16,9 @@ namespace EyeTrackVRResonite {
 		private static long _lastMessageTicks;
 		private static long _lastPupilTicks;
 
-
-		private static UdpClient? _receiver;
+		private static OscReceiver? _receiver;
 		private static CancellationTokenSource? _cts;
-		private static Task? _task;
+		private static Thread? _listenThread;
 		private static int? _currentPort;
 
 		private const int DefaultPort = 9000;
@@ -35,6 +28,7 @@ namespace EyeTrackVRResonite {
 			get => Volatile.Read(ref _isSingleEye);
 			set => Volatile.Write(ref _isSingleEye, value);
 		}
+
 		public static bool IsTracking() {
 			var ticks = Interlocked.Read(ref _lastMessageTicks);
 			if (ticks == 0) return false;
@@ -72,12 +66,14 @@ namespace EyeTrackVRResonite {
 					_debounceTimer.Change(delayMs, Timeout.Infinite);
 			}
 		}
+
 		private static void OnDebounceElapsed(object? _) {
 			lock (_lifecycleLock) {
 				if (_isShuttingDown) return;
 				ChangePortInternal(_pendingPort);
 			}
 		}
+
 		public static void ChangePort(int port) {
 			lock (_lifecycleLock) {
 				if (_isShuttingDown) return;
@@ -92,65 +88,83 @@ namespace EyeTrackVRResonite {
 				return;
 			}
 
-			if (_receiver != null && _currentPort == port) {
+			if (_receiver != null && _currentPort == port && _listenThread is { IsAlive: true }) {
 				EyeTrackVR.Msg($"EyeTrackVR receiver is already listening on port {port}.");
 				return;
 			}
 
-			UdpClient newReceiver;
+			OscReceiver? newReceiver = null;
 			try {
-				newReceiver = new UdpClient(new IPEndPoint(IPAddress.Any, port));
+				newReceiver = new OscReceiver(port);
+				newReceiver.Connect();
 			} catch (Exception e) {
+				newReceiver?.Dispose();
 				EyeTrackVR.Warn($"Failed to bind EyeTrackVR OSC receiver to port {port}: {e.Message}");
 				return;
 			}
 
 			TeardownInternal();
 
+			var cts = new CancellationTokenSource();
+			var token = cts.Token;
+
 			_receiver = newReceiver;
 			_currentPort = port;
-			_cts = new CancellationTokenSource();
-			var token = _cts.Token;
-			_task = Task.Run(() => ListenLoop(newReceiver, token));
+			_cts = cts;
+			_listenThread = new Thread(() => ListenLoop(newReceiver, token)) {
+				IsBackground = true,
+				Name = "EyeTrackVR OSC Listener"
+			};
+			_listenThread.Start();
 		}
 
-		private static async Task ListenLoop(UdpClient receiver, CancellationToken token) {
+		private static void ListenLoop(OscReceiver receiver, CancellationToken token) {
 			try {
-				EyeTrackVR.Msg($"Listening for EyeTrackVR on port {((IPEndPoint?)receiver.Client.LocalEndPoint)?.Port}");
-				while (!token.IsCancellationRequested) {
-					var result = await receiver.ReceiveAsync(token);
-					var bytes = new ArraySegment<byte>(result.Buffer, 0, result.Buffer.Length);
-					if (IsBundle(bytes)) {
-						var bundle = new OscBundleRaw(bytes);
-						foreach (var message in bundle)
-							ProcessOscMessage(message);
-					} else {
-						var message = new OscMessageRaw(bytes);
-						ProcessOscMessage(message);
+				EyeTrackVR.Msg($"Listening for EyeTrackVR on port {receiver.Port}");
+				while (!token.IsCancellationRequested && receiver.State == OscSocketState.Connected) {
+					var packet = receiver.Receive();
+					try {
+						ProcessPacket(packet);
+					} catch (Exception e) {
+						EyeTrackVR.Warn($"Error processing EyeTrackVR OSC packet: {e.Message}");
 					}
 				}
 			} catch (OperationCanceledException) {
 				// port is switching or engine is shutting down
 			} catch (ObjectDisposedException) {
-				// engine is shutting down
-			} catch (SocketException e) when (token.IsCancellationRequested) {
+				// receiver was closed
+			} catch (SocketException e) when (token.IsCancellationRequested || receiver.State != OscSocketState.Connected) {
 				EyeTrackVR.Msg($"EyeTrackVR listener stopped: {e.Message}");
+			} catch (Exception e) when (token.IsCancellationRequested || receiver.State != OscSocketState.Connected) {
+				EyeTrackVR.Msg($"EyeTrackVR listener closed: {e.Message}");
 			} catch (Exception e) {
 				EyeTrackVR.Warn($"EyeTrackVR listener exited unexpectedly: {e}");
 			}
 		}
 
-		private static void ProcessOscMessage(OscMessageRaw message) {
+		private static void ProcessPacket(OscPacket packet) {
+			if (packet is OscBundle bundle) {
+				foreach (var element in bundle)
+					ProcessPacket(element);
+			} else if (packet is OscMessage message) {
+				ProcessOscMessage(message);
+			}
+		}
+
+		private static void ProcessOscMessage(OscMessage message) {
 			if (!EyeDataWithAddress.ContainsKey(message.Address)) {
 				EyeTrackVR.Warn($"Unknown OSC Address: {message.Address}");
 				return;
 			}
 
+			if (message.Count == 0)
+				return;
+
 			var arg = message[0];
 
-			switch (arg.Type) {
-				case (OscToken.Float):
-					EyeDataWithAddress[message.Address] = message.ReadFloat(ref arg);
+			switch (arg) {
+				case float f:
+					EyeDataWithAddress[message.Address] = f;
 
 					if (message.Address == "/avatar/parameters/v2/EyeX" || message.Address == "/avatar/parameters/v2/EyeY")
 						IsSingleEye = true;
@@ -161,55 +175,37 @@ namespace EyeTrackVRResonite {
 						Interlocked.Exchange(ref _lastPupilTicks, DateTime.UtcNow.Ticks);
 
 					break;
-				case (OscToken.Int):
-					EyeDataWithAddress[message.Address] = message.ReadInt(ref arg);
+				case int i:
+					EyeDataWithAddress[message.Address] = i;
 					break;
-				case (OscToken.Bool):
-					EyeDataWithAddress[message.Address] = message.ReadBool(ref arg) ? 0 : 1;
+				case bool b:
+					EyeDataWithAddress[message.Address] = b ? 0f : 1f;
 					break;
 				default:
-					EyeTrackVR.Warn($"Unknown OSC type: {arg.Type}");
+					EyeTrackVR.Warn($"Unknown OSC type: {arg?.GetType().Name ?? "null"}");
 					break;
 			}
 
 			Interlocked.Exchange(ref _lastMessageTicks, DateTime.UtcNow.Ticks);
 		}
 
-		private static readonly byte[] BundlePrefix = Encoding.ASCII.GetBytes("#bundle");
-		private static bool IsBundle(ArraySegment<byte> bytes) {
-			var prefix = BundlePrefix;
-			if (bytes.Count < prefix.Length)
-				return false;
-
-			var i = 0;
-			foreach (var b in bytes) {
-				if (i < prefix.Length && b != prefix[i++])
-					return false;
-				if (i == prefix.Length)
-					break;
-			}
-			return true;
-		}
-
 		private static void TeardownInternal() {
 			var cts = _cts;
 			var receiver = _receiver;
-			var task = _task;
+			var thread = _listenThread;
 
 			_cts = null;
 			_receiver = null;
-			_task = null;
+			_listenThread = null;
 			_currentPort = null;
 
 			cts?.Cancel();
+			receiver?.Close();
+
+			if (thread != null && !thread.Join(TimeSpan.FromSeconds(2)))
+				EyeTrackVR.Warn("Timed out waiting for EyeTrackVR listener thread shutdown.");
+
 			receiver?.Dispose();
-
-			try {
-				task?.Wait(TimeSpan.FromSeconds(2));
-			} catch (AggregateException e) {
-				EyeTrackVR.Warn($"Error waiting for EyeTrackVR listener shutdown: {e.Flatten().Message}");
-			}
-
 			Interlocked.Exchange(ref _lastMessageTicks, 0);
 			Interlocked.Exchange(ref _lastPupilTicks, 0);
 			cts?.Dispose();
