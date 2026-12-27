@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 
 namespace EyeTrackVRResonite {
 	public class EyeTrackVR : ResoniteMod {
-		internal const string VERSION_CONSTANT = "4.0.0";
+		internal const string VERSION_CONSTANT = "4.1.0";
 		public override string Name => "EyeTrackVRResonite";
 		public override string Author => "qualia + Wolf-Seisenbacher + PLYSHKA + dfgHiatus + Noble";
 		public override string Version => VERSION_CONSTANT;
@@ -20,6 +20,10 @@ namespace EyeTrackVRResonite {
 			Engine.Current.RunPostInit(() => {
 				try {
 					_etvr = new ETVROSC(_config.GetValue(OscPort));
+					OscPort.OnChanged += (value) => {
+						if (value is int port)
+							ETVROSC.SchedulePortChange(port);
+					};
 					var gen = new EyeTrackVRInterface();
 					Engine.Current.InputInterface.RegisterInputDriver(gen);
 				} catch (Exception e) {
@@ -27,8 +31,8 @@ namespace EyeTrackVRResonite {
 					Warn(e.ToString());
 				}
 			});
-
 		}
+
 		internal enum TrackingType {
 			VRCFTv1,
 			VRCFTv2,
@@ -206,8 +210,8 @@ namespace EyeTrackVRResonite {
 						_eyes.ComputeCombinedEyeParameters();
 					}
 				} else if (_config.GetValue(OscTrackingType) == TrackingType.FrameEyeOSC) {
-					var pupilDiameterRight = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterLeft"] / _config.GetValue(DilationScale)));
-					var pupilDiameterLeft = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterRight"] / _config.GetValue(DilationScale)));
+					var pupilDiameterRight = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterRight"] / _config.GetValue(DilationScale)));
+					var pupilDiameterLeft = MathX.Clamp01((ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/PupilDiameterLeft"] / _config.GetValue(DilationScale)));
 
 					var leftEyeDirection = Project2DTo3D(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLeftX"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLeftY"]);
 
@@ -240,7 +244,7 @@ namespace EyeTrackVRResonite {
 					);
 
 					var combinedDirection = MathX.Average(leftEyeDirection, rightEyeDirection);
-					var combinedOpenness = OpennessRemap(MathX.Average(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"]), remapOpenness, true);
+					var combinedOpenness = OpennessRemap(MathX.Average(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"]), remapOpenness, false);
 
 					UpdateEye(
 						combinedDirection,
