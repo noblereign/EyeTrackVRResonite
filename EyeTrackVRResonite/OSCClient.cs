@@ -24,6 +24,7 @@ namespace EyeTrackVRResonite {
 		private static int? _currentPort;
 
 		private const int DefaultPort = 9000;
+		public static event Action<string, object?>? ConfigValueReceived;
 
 		private static bool _isSingleEye = false;
 		public static bool IsSingleEye {
@@ -151,7 +152,24 @@ namespace EyeTrackVRResonite {
 			}
 		}
 
+		private const string ConfigSetPrefix = "/command/set/";
+		private static void ProcessConfigMessage(OscMessage message) {
+			if (message.Count == 0)
+				return;
+
+			string key = message.Address[ConfigSetPrefix.Length..].TrimEnd('/');
+			if (string.IsNullOrEmpty(key))
+				return;
+
+			ConfigValueReceived?.Invoke(key, message[0]);
+		}
+
 		private static void ProcessOscMessage(OscMessage message) {
+			if (message.Address.StartsWith(ConfigSetPrefix, StringComparison.Ordinal)) {
+				ProcessConfigMessage(message);
+				return;
+			}
+
 			if (!EyeDataWithAddress.ContainsKey(message.Address)) {
 				EyeTrackVR.Warn($"Unknown OSC Address: {message.Address}");
 				return;
