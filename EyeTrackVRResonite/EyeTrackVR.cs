@@ -192,7 +192,7 @@ namespace EyeTrackVRResonite {
 						);
 
 						var combinedDirection = MathX.Average(leftEyeDirection, rightEyeDirection);
-						var combinedOpenness = OpennessRemap(MathX.Average(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"]), remapOpenness, true);
+						var combinedOpenness = OpennessRemap(MathX.Average(ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidLeft"], ETVROSC.EyeDataWithAddress["/avatar/parameters/v2/EyeLidRight"]), remapOpenness, false);
 
 						UpdateEye(
 							combinedDirection,
